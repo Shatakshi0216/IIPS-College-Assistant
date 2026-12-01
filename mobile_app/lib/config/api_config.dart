@@ -17,6 +17,10 @@ class ApiConfig {
   static const String registerUrl = "$apiPrefix/auth/register";
   static const String meUrl = "$apiPrefix/auth/me";
 
+  // Admin Endpoints
+  static const String adminStudentsUrl = "$apiPrefix/admin/students";
+  static const String adminIncrementSemesterUrl = "$apiPrefix/admin/increment-semester";
+
   // Document Endpoints
   static const String documentsUrl = "$apiPrefix/documents";
   static const String uploadUrl = "$apiPrefix/documents/upload";

@@ -33,9 +33,11 @@ class _AcademicResourcesScreenState extends State<AcademicResourcesScreen> {
   String _selectedBranch = 'ALL';
   int _selectedSemester = 0; // 0 = ALL
   String _selectedType = 'ALL'; // ALL, syllabus, question_paper, notes
+  String _selectedSubject = 'ALL';
 
   final List<String> _branches = ['ALL', ...academicPrograms];
   final List<int> _semesters = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  List<String> _subjects = ['ALL'];
 
   @override
   void initState() {
@@ -50,7 +52,27 @@ class _AcademicResourcesScreenState extends State<AcademicResourcesScreen> {
         _semesters.add(_selectedSemester);
       }
     }
-    _loadResources();
+    _loadAll();
+  }
+
+  Future<void> _loadAll() async {
+    await Future.wait([_loadSubjects(), _loadResources()]);
+  }
+
+  Future<void> _loadSubjects() async {
+    final fetched = await _docService.getSubjects(
+      branch: _selectedBranch,
+      semester: _selectedSemester,
+    );
+    if (!mounted) return;
+    setState(() {
+      final unique = <String>['ALL', ...fetched];
+      // Preserve selection if still present, else reset to ALL
+      if (!unique.contains(_selectedSubject)) {
+        _selectedSubject = 'ALL';
+      }
+      _subjects = unique;
+    });
   }
 
   Future<void> _loadResources() async {
@@ -59,12 +81,22 @@ class _AcademicResourcesScreenState extends State<AcademicResourcesScreen> {
     final list = await _docService.getAcademicResources(
       branch: _selectedBranch,
       semester: _selectedSemester,
-      year: widget.user.studentProfile?.year,
+      subjectName: _selectedSubject == 'ALL' ? null : _selectedSubject,
       resourceType: _selectedType,
     );
 
+    if (!mounted) return;
     setState(() {
       _resources = list;
+      // Also dynamically ensure any loaded resource's subject appears in dropdown
+      for (final doc in list) {
+        final s = doc.academicResource?.subjectName.trim();
+        if (s != null &&
+            s.isNotEmpty &&
+            !_subjects.any((existing) => existing.toLowerCase() == s.toLowerCase())) {
+          _subjects.add(s);
+        }
+      }
       _isLoading = false;
     });
   }
@@ -169,14 +201,17 @@ class _AcademicResourcesScreenState extends State<AcademicResourcesScreen> {
                         onChanged: widget.user.isStudent
                             ? null
                             : (val) {
-                                setState(() => _selectedBranch = val!);
-                                _loadResources();
+                                setState(() {
+                                  _selectedBranch = val!;
+                                  _selectedSubject = 'ALL';
+                                });
+                                _loadAll();
                               },
                       ),
                     ),
                     const SizedBox(width: 10),
 
-                    // Semester Dropdown
+                    // Semester Dropdown (students can also browse All Sem / other semesters)
                     Expanded(
                       child: DropdownButtonFormField<int>(
                         value: _selectedSemester,
@@ -193,15 +228,48 @@ class _AcademicResourcesScreenState extends State<AcademicResourcesScreen> {
                                   child: Text(s == 0 ? 'All Sem' : 'Sem $s'),
                                 ))
                             .toList(),
-                        onChanged: widget.user.isStudent
-                            ? null
-                            : (val) {
-                                setState(() => _selectedSemester = val!);
-                                _loadResources();
-                              },
+                        onChanged: (val) {
+                          if (val == null) return;
+                          setState(() {
+                            _selectedSemester = val;
+                            _selectedSubject = 'ALL';
+                          });
+                          _loadAll();
+                        },
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 10),
+
+                // Dynamic Subject Dropdown (populated automatically from uploaded resources)
+                DropdownButtonFormField<String>(
+                  value: _subjects.contains(_selectedSubject)
+                      ? _selectedSubject
+                      : 'ALL',
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Filter by Subject',
+                    prefixIcon: const Icon(Icons.subject, size: 18),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  items: _subjects
+                      .map((subj) => DropdownMenuItem(
+                            value: subj,
+                            child: Text(
+                              subj == 'ALL' ? 'All Subjects' : subj,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val == null) return;
+                    setState(() => _selectedSubject = val);
+                    _loadResources();
+                  },
                 ),
                 const SizedBox(height: 10),
 
@@ -245,7 +313,7 @@ class _AcademicResourcesScreenState extends State<AcademicResourcesScreen> {
                         ),
                       )
                     : RefreshIndicator(
-                        onRefresh: _loadResources,
+                        onRefresh: _loadAll,
                         child: ListView.builder(
                           padding: const EdgeInsets.all(12),
                           itemCount: _resources.length,
@@ -318,7 +386,7 @@ class _AcademicResourcesScreenState extends State<AcademicResourcesScreen> {
 
                                     if (res != null)
                                       Text(
-                                        '${res.branch} • Sem ${res.semester}${res.subjectCode != null ? " • ${res.subjectCode}" : ""}',
+                                        '${res.subjectName} • ${res.branch} • Sem ${res.semester}${res.subjectCode != null && res.subjectCode!.isNotEmpty ? " • ${res.subjectCode}" : ""}',
                                         style: TextStyle(
                                             color: Colors.grey.shade600,
                                             fontSize: 13),

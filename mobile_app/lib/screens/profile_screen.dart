@@ -133,6 +133,44 @@ class ProfileScreen extends StatelessWidget {
             ),
             const SizedBox(height: 20),
 
+            // 6-Month Post-Graduation Buffer Notice (if applicable)
+            if (user.accessExpiresAt != null) ...[
+              Container(
+                padding: const EdgeInsets.all(14),
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.orange.shade300),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.hourglass_bottom, color: Colors.orange.shade800),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Builder(builder: (_) {
+                        final exp = user.accessExpiresAt!.toLocal();
+                        final daysLeft = user.accessExpiresAt!
+                            .toUtc()
+                            .difference(DateTime.now().toUtc())
+                            .inDays
+                            .clamp(0, 180);
+                        return Text(
+                          'Graduation 6-Month Buffer Active: Your final semester is complete. Access remains active for viva & formalities until ${exp.day}/${exp.month}/${exp.year} ($daysLeft days left), after which this account is automatically removed for data security.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.orange.shade900,
+                            height: 1.4,
+                          ),
+                        );
+                      }),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
             // Academic Profile Details (if Student)
             if (st != null) ...[
               Container(

@@ -498,7 +498,12 @@ class _UploadScreenState extends State<UploadScreen>
                       onChanged: _isUploading
                           ? null
                           : (v) {
-                              if (v != null) setState(() => _semester = v);
+                              if (v != null) {
+                                setState(() {
+                                  _semester = v;
+                                  _year = ((v + 1) ~/ 2).clamp(1, 5);
+                                });
+                              }
                             },
                     ),
                   ),

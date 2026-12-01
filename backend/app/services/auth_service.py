@@ -26,7 +26,8 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models.user import User
+from app.models.user import User, StudentProfile
+from app.models.notification import Notification
 from app.schemas.user import TokenData
 
 # OAuth2PasswordBearer tells FastAPI that the token should be extracted from the 'Authorization' header
@@ -85,6 +86,36 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     return encoded_jwt
 
 
+def delete_user_account(db: Session, user: User) -> None:
+    """Deletes a student user account, profile, and notifications for data security & space."""
+    db.query(Notification).filter(Notification.student_id == user.id).delete(synchronize_session=False)
+    db.query(StudentProfile).filter(StudentProfile.user_id == user.id).delete(synchronize_session=False)
+    db.delete(user)
+
+
+def purge_expired_graduated_users(db: Session) -> int:
+    """
+    Finds and permanently removes graduated student accounts whose 6-month buffer
+    (`access_expires_at`) has elapsed. Returns the count of purged accounts.
+    """
+    now = datetime.utcnow()
+    expired_users = (
+        db.query(User)
+        .filter(
+            User.role == "student",
+            User.access_expires_at.isnot(None),
+            User.access_expires_at <= now,
+        )
+        .all()
+    )
+    count = len(expired_users)
+    if count > 0:
+        for u in expired_users:
+            delete_user_account(db, u)
+        db.commit()
+    return count
+
+
 # ==============================================================================
 # 3. FASTAPI DEPENDENCIES (Route Guards)
 # ==============================================================================
@@ -99,7 +130,8 @@ def get_current_user(
     2. Verifies signature using SECRET_KEY.
     3. Checks if token has expired.
     4. Fetches the User from PostgreSQL.
-    5. Returns the user object, or raises 401 Unauthorized if invalid.
+    5. Checks post-graduation 6-month buffer expiration and purges expired accounts.
+    6. Returns the user object, or raises 401/403 if invalid/expired.
     """
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -127,6 +159,14 @@ def get_current_user(
     
     if user is None or not user.is_active:
         raise credentials_exception
+
+    if user.access_expires_at is not None and user.access_expires_at <= datetime.utcnow():
+        delete_user_account(db, user)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your 6-month post-graduation access buffer has expired. Your account has been automatically removed.",
+        )
         
     return user
 

@@ -11,6 +11,7 @@ class StudentProfile {
   final int semester;
   final String? section;
   final double cgpa;
+  final bool isGraduated;
 
   StudentProfile({
     required this.id,
@@ -20,6 +21,7 @@ class StudentProfile {
     required this.semester,
     this.section,
     required this.cgpa,
+    this.isGraduated = false,
   });
 
   factory StudentProfile.fromJson(Map<String, dynamic> json) {
@@ -31,6 +33,7 @@ class StudentProfile {
       semester: json['semester'] ?? 1,
       section: json['section'],
       cgpa: (json['cgpa'] is num) ? (json['cgpa'] as num).toDouble() : 0.0,
+      isGraduated: json['is_graduated'] ?? false,
     );
   }
 
@@ -42,6 +45,7 @@ class StudentProfile {
     'semester': semester,
     'section': section,
     'cgpa': cgpa,
+    'is_graduated': isGraduated,
   };
 }
 
@@ -82,6 +86,8 @@ class UserModel {
   final String role; // "student", "faculty", "admin"
   final bool isActive;
   final DateTime? createdAt;
+  final DateTime? graduatedAt;
+  final DateTime? accessExpiresAt;
   final StudentProfile? studentProfile;
   final FacultyProfile? facultyProfile;
 
@@ -92,12 +98,18 @@ class UserModel {
     required this.role,
     this.isActive = true,
     this.createdAt,
+    this.graduatedAt,
+    this.accessExpiresAt,
     this.studentProfile,
     this.facultyProfile,
   });
 
+  bool get isAdmin => role.toLowerCase() == 'admin';
   bool get isFaculty => role.toLowerCase() == 'faculty' || role.toLowerCase() == 'admin';
   bool get isStudent => role.toLowerCase() == 'student';
+
+  bool get isExpiredGraduated =>
+      accessExpiresAt != null && DateTime.now().toUtc().isAfter(accessExpiresAt!.toUtc());
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
     return UserModel(
@@ -107,6 +119,8 @@ class UserModel {
       role: json['role'] ?? 'student',
       isActive: json['is_active'] ?? true,
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at']) : null,
+      graduatedAt: json['graduated_at'] != null ? DateTime.tryParse(json['graduated_at']) : null,
+      accessExpiresAt: json['access_expires_at'] != null ? DateTime.tryParse(json['access_expires_at']) : null,
       studentProfile: json['student_profile'] != null
           ? StudentProfile.fromJson(json['student_profile'])
           : null,
@@ -122,7 +136,62 @@ class UserModel {
     'full_name': fullName,
     'role': role,
     'is_active': isActive,
+    'graduated_at': graduatedAt?.toIso8601String(),
+    'access_expires_at': accessExpiresAt?.toIso8601String(),
     'student_profile': studentProfile?.toJson(),
     'faculty_profile': facultyProfile?.toJson(),
   };
+}
+
+class AdminStudentItem {
+  final int userId;
+  final String fullName;
+  final String email;
+  final String? rollNumber;
+  final String branch;
+  final int year;
+  final int semester;
+  final String? section;
+  final double cgpa;
+  final bool isGraduated;
+  final DateTime? graduatedAt;
+  final DateTime? accessExpiresAt;
+  final int maxSemester;
+  final bool isFinalSemester;
+
+  AdminStudentItem({
+    required this.userId,
+    required this.fullName,
+    required this.email,
+    this.rollNumber,
+    required this.branch,
+    required this.year,
+    required this.semester,
+    this.section,
+    required this.cgpa,
+    required this.isGraduated,
+    this.graduatedAt,
+    this.accessExpiresAt,
+    required this.maxSemester,
+    required this.isFinalSemester,
+  });
+
+  factory AdminStudentItem.fromJson(Map<String, dynamic> json) {
+    return AdminStudentItem(
+      userId: json['user_id'] ?? 0,
+      fullName: json['full_name'] ?? '',
+      email: json['email'] ?? '',
+      rollNumber: json['roll_number'],
+      branch: json['branch'] ?? '',
+      year: json['year'] ?? 1,
+      semester: json['semester'] ?? 1,
+      section: json['section'],
+      cgpa: (json['cgpa'] is num) ? (json['cgpa'] as num).toDouble() : 0.0,
+      isGraduated: json['is_graduated'] ?? false,
+      graduatedAt: json['graduated_at'] != null ? DateTime.tryParse(json['graduated_at']) : null,
+      accessExpiresAt: json['access_expires_at'] != null ? DateTime.tryParse(json['access_expires_at']) : null,
+      maxSemester: json['max_semester'] ?? 10,
+      isFinalSemester: json['is_final_semester'] ?? false,
+    );
+  }
 }

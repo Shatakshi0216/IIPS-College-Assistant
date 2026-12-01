@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
 import '../constants/academic_programs.dart';
+import '../utils/validators.dart';
 import 'main_navigation_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -65,9 +66,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       'semester': _semester,
       'section': _sectionController.text.trim(),
       'cgpa': double.tryParse(_cgpaController.text.trim()) ?? 0.0,
-      'roll_number': _rollNumberController.text.trim().isNotEmpty
-          ? _rollNumberController.text.trim()
-          : null,
+      'roll_number': _rollNumberController.text.trim().toUpperCase(),
     };
 
     final result = await _authService.register(
@@ -177,18 +176,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
                   decoration: _decoration(
-                    'College Email',
+                    'College Email *',
                     Icons.email_outlined,
                   ),
-                  validator: (v) {
-                    if (v == null || v.trim().isEmpty) {
-                      return 'Enter your email';
-                    }
-                    if (!v.contains('@') || !v.contains('.')) {
-                      return 'Enter a valid email';
-                    }
-                    return null;
-                  },
+                  validator: validateStrictEmail,
                 ),
                 const SizedBox(height: 14),
 
@@ -329,7 +320,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             .toList(),
                         onChanged: (val) {
                           if (val != null) {
-                            setState(() => _semester = val);
+                            setState(() {
+                              _semester = val;
+                              _year = ((val + 1) ~/ 2).clamp(1, 5);
+                            });
                           }
                         },
                       ),
@@ -361,10 +355,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
                 TextFormField(
                   controller: _rollNumberController,
+                  textCapitalization: TextCapitalization.characters,
                   decoration: _decoration(
-                    'Roll Number / Enrollment No (Optional)',
+                    'Roll Number / Enrollment No *',
                     Icons.badge_outlined,
                   ),
+                  validator: validateRollNumber,
                 ),
                 const SizedBox(height: 28),
 

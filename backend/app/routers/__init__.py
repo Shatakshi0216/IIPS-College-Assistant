@@ -7,6 +7,7 @@ from app.routers.documents import router as documents_router
 from app.routers.notices import router as notices_router
 from app.routers.resources import router as resources_router
 from app.routers.chat import router as chat_router
+from app.routers.admin import router as admin_router
 
 __all__ = [
     "auth_router",
@@ -14,4 +15,5 @@ __all__ = [
     "notices_router",
     "resources_router",
     "chat_router",
+    "admin_router",
 ]

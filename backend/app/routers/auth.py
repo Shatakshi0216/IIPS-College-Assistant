@@ -12,8 +12,10 @@ ENDPOINTS IN THIS ROUTER:
 ==============================================================================
 """
 
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -24,6 +26,7 @@ from app.services.auth_service import (
     get_password_hash,
     create_access_token,
     get_current_user,
+    delete_user_account,
 )
 
 # Prefix all routes with /auth
@@ -50,8 +53,9 @@ def register(user_in: UserRegister, db: Session = Depends(get_db)):
             detail="Student profile information is required."
         )
 
+    normalized_email = user_in.email.strip().lower()
     existing_user = db.query(User).filter(
-        User.email == user_in.email
+        func.lower(User.email) == normalized_email
     ).first()
 
     if existing_user:
@@ -60,22 +64,37 @@ def register(user_in: UserRegister, db: Session = Depends(get_db)):
             detail="An account with this email already exists."
         )
 
+    profile_data = user_in.student_profile
+    roll_num = (profile_data.roll_number or "").strip().upper()
+    if not roll_num:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Roll number is mandatory."
+        )
+
+    existing_roll = db.query(StudentProfile).filter(
+        func.upper(StudentProfile.roll_number) == roll_num
+    ).first()
+    if existing_roll:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A student account with this roll number already exists."
+        )
+
     new_user = User(
-        email=user_in.email,
+        email=normalized_email,
         hashed_password=get_password_hash(user_in.password),
-        full_name=user_in.full_name,
+        full_name=user_in.full_name.strip(),
         role="student",
     )
 
     db.add(new_user)
     db.flush()
 
-    profile_data = user_in.student_profile
-
     student_profile = StudentProfile(
         user_id=new_user.id,
-        roll_number=profile_data.roll_number,
-        branch=profile_data.branch.upper(),
+        roll_number=roll_num,
+        branch=profile_data.branch.strip().upper(),
         year=profile_data.year,
         semester=profile_data.semester,
         section=profile_data.section,
@@ -87,6 +106,42 @@ def register(user_in: UserRegister, db: Session = Depends(get_db)):
     db.refresh(new_user)
 
     return new_user
+
+
+def _authenticate_user(email: str, password: str, db: Session) -> dict:
+    """Shared authentication helper enforcing 6-month graduation buffer destruction."""
+    normalized_email = email.strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == normalized_email).first()
+
+    if not user or not verify_password(password, user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been deactivated.",
+        )
+
+    if user.access_expires_at is not None and user.access_expires_at <= datetime.utcnow():
+        delete_user_account(db, user)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your 6-month post-graduation access buffer has expired. Your account has been automatically removed for data security.",
+        )
+
+    access_token = create_access_token(data={"sub": str(user.id), "role": user.role})
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "role": user.role,
+        "full_name": user.full_name,
+        "user_id": user.id,
+    }
 
 
 # ==============================================================================
@@ -107,25 +162,7 @@ def login_for_swagger(
     Used by Swagger UI's green 'Authorize' button.
     Expects form fields: username (email) and password.
     """
-    user = db.query(User).filter(User.email == form_data.username).first()
-    
-    if not user or not verify_password(form_data.password, user.hashed_password):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    # Create signed JWT token
-    access_token = create_access_token(data={"sub": str(user.id), "role": user.role})
-    
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "role": user.role,
-        "full_name": user.full_name,
-        "user_id": user.id,
-    }
+    return _authenticate_user(form_data.username, form_data.password, db)
 
 
 # ==============================================================================
@@ -145,24 +182,7 @@ def login_with_json(
     Standard JSON login endpoint for the Flutter mobile application.
     Expects JSON: { "email": "student@college.edu", "password": "..." }
     """
-    user = db.query(User).filter(User.email == credentials.email).first()
-    
-    if not user or not verify_password(credentials.password, user.hashed_password):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    access_token = create_access_token(data={"sub": str(user.id), "role": user.role})
-    
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "role": user.role,
-        "full_name": user.full_name,
-        "user_id": user.id,
-    }
+    return _authenticate_user(credentials.email, credentials.password, db)
 
 
 # ==============================================================================

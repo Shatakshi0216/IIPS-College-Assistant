@@ -5,6 +5,7 @@
 
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
+import '../utils/validators.dart';
 import 'register_screen.dart';
 import 'main_navigation_screen.dart';
 
@@ -171,13 +172,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       filled: true,
                       fillColor: Colors.white,
                     ),
-                    validator: (val) {
-                      if (val == null || val.trim().isEmpty)
-                        return 'Please enter your email';
-                      if (!val.contains('@'))
-                        return 'Enter a valid email address';
-                      return null;
-                    },
+                    validator: validateStrictEmail,
                   ),
                   const SizedBox(height: 16),
 

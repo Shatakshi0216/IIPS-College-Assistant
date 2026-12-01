@@ -17,38 +17,39 @@ from app.routers import (
     notices_router,
     resources_router,
     chat_router,
+    admin_router,
 )
 
 # 1. Create database tables on application startup
 Base.metadata.create_all(bind=engine)
 
 def _run_migrations():
-    """Idempotently add document storage columns for existing deployments."""
+    """Idempotently add missing columns for existing deployments."""
     from sqlalchemy import text
     dialect = engine.dialect.name
-    column_type = "BYTEA" if dialect == "postgresql" else "BLOB"
-    statements = [
-        "ALTER TABLE documents ADD COLUMN IF NOT EXISTS raw_text TEXT",
-        f"ALTER TABLE documents ADD COLUMN IF NOT EXISTS file_data {column_type}",
+    byte_type = "BYTEA" if dialect == "postgresql" else "BLOB"
+    migrations = [
+        ("documents", "raw_text", "TEXT"),
+        ("documents", "file_data", byte_type),
+        ("users", "graduated_at", "TIMESTAMP"),
+        ("users", "access_expires_at", "TIMESTAMP"),
+        ("student_profiles", "is_graduated", "BOOLEAN DEFAULT FALSE"),
     ]
-    for statement in statements:
+    for table, col, col_type in migrations:
+        stmt = f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {col_type}"
         try:
             with engine.begin() as conn:
-                conn.execute(text(statement))
+                conn.execute(text(stmt))
         except Exception:
-            # SQLite versions without ADD COLUMN IF NOT EXISTS use this fallback.
             if dialect == "sqlite":
-                column = "raw_text" if "raw_text" in statement else "file_data"
-                fallback_type = "TEXT" if column == "raw_text" else "BLOB"
                 try:
                     with engine.begin() as conn:
-                        conn.execute(text(f"ALTER TABLE documents ADD COLUMN {column} {fallback_type}"))
+                        conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {col_type}"))
                 except Exception as exc:
-                    # Existing column is expected on subsequent startup.
-                    print(f"[INFO] Migration {column} skipped (likely already exists): {exc}")
+                    print(f"[INFO] Migration {table}.{col} skipped (likely exists): {exc}")
             else:
                 raise
-    print("[OK] Migration: documents.raw_text and documents.file_data ensured.")
+    print("[OK] Migrations ensured for documents, users, and student_profiles.")
 
 try:
     _run_migrations()
@@ -90,11 +91,11 @@ def init_production_db():
             db.query(FacultyProfile).filter(FacultyProfile.user_id == u.id).delete(synchronize_session=False)
             db.delete(u)
 
-        # 3. Create demo admin & faculty accounts if they don't exist
+        # 3. Create or upgrade demo admin & faculty accounts
         demo_accounts = [
-            ("admin@iips.ac.in", "admin123", "IIPS Administrator", "faculty", "IIPS-ADM-02", "Director"),
+            ("admin@iips.ac.in", "admin123", "IIPS Administrator", "admin", "IIPS-ADM-02", "Director"),
             ("faculty@iips.ac.in", "faculty123", "Prof. Sharma", "faculty", "FAC-01", "Professor"),
-            ("admin@iips.davv.ac.in", "Admin@IIPS2026", "IIPS DAVV Administrator", "faculty", "IIPS-ADM-01", "Director / Chief Coordinator"),
+            ("admin@iips.davv.ac.in", "Admin@IIPS2026", "IIPS DAVV Administrator", "admin", "IIPS-ADM-01", "Director / Chief Coordinator"),
         ]
         for email, pwd, name, role, emp_id, desig in demo_accounts:
             existing = db.query(User).filter(User.email == email).first()
@@ -116,6 +117,15 @@ def init_production_db():
                 )
                 db.add(prof)
                 print(f"[OK] Account created: {email}")
+            elif existing.role != role:
+                existing.role = role
+                print(f"[OK] Upgraded role for {email} -> {role}")
+
+        # 3b. Purge graduated student accounts whose 6-month buffer has expired
+        from app.services.auth_service import purge_expired_graduated_users
+        purged = purge_expired_graduated_users(db)
+        if purged > 0:
+            print(f"[OK] Purged {purged} expired graduated student account(s).")
 
         # 4. Fix any notice_metadata in DB that was incorrectly locked to IT or single year
         all_metadata = db.query(NoticeMetadata).all()
@@ -256,6 +266,7 @@ app.include_router(documents_router, prefix=settings.API_V1_STR)
 app.include_router(notices_router, prefix=settings.API_V1_STR)
 app.include_router(resources_router, prefix=settings.API_V1_STR)
 app.include_router(chat_router, prefix=settings.API_V1_STR)
+app.include_router(admin_router, prefix=settings.API_V1_STR)
 
 
 @app.get("/", include_in_schema=False)

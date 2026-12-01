@@ -41,6 +41,10 @@ class User(Base):
     # Timestamp when the account was registered
     created_at = Column(DateTime, default=datetime.utcnow)
 
+    # Post-graduation 6-month buffer tracking (for final-semester students)
+    graduated_at = Column(DateTime, nullable=True)
+    access_expires_at = Column(DateTime, nullable=True)
+
     # =========================================================================
     # Relationships: Links this User record to other tables
     # =========================================================================
@@ -88,11 +92,11 @@ class StudentProfile(Base):
     # Used to check: Does notice match student's branch?
     branch = Column(String, index=True, nullable=False)
 
-    # Academic Year: 1, 2, 3, 4
-    # Used to check: Is this notice meant for 4th years?
+    # Academic Year: 1, 2, 3, 4, 5
+    # Used to check: Is this notice meant for 4th/5th years?
     year = Column(Integer, index=True, nullable=False)
 
-    # Semester: 1 to 8
+    # Semester: 1 to 10
     semester = Column(Integer, nullable=False)
 
     # Section: "A", "B", etc.
@@ -101,6 +105,9 @@ class StudentProfile(Base):
     # Current CGPA (e.g., 8.45)
     # Used to check: Does student meet notice's min_cgpa?
     cgpa = Column(Float, default=0.0)
+
+    # True once student completes final semester and enters 6-month post-graduation buffer
+    is_graduated = Column(Boolean, default=False)
 
     # Relationship back to the parent User record
     user = relationship("User", back_populates="student_profile")

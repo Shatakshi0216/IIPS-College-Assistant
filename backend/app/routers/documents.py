@@ -121,11 +121,11 @@ async def upload_document(
                 message=notice_meta.summary or "New college notice relevant to you has been published.",
             ))
     elif category_value in ["syllabus", "question_paper", "notes"]:
-        if not branch or not year or not semester or not subject_name:
+        if not branch or not year or not semester or not subject_name or not subject_name.strip():
             raise HTTPException(status_code=422, detail="Academic resources require branch, year, semester, and subject name.")
         db.add(AcademicResource(
-            document_id=new_doc.id, branch=branch.upper(), year=year, semester=semester,
-            subject_name=subject_name, subject_code=subject_code,
+            document_id=new_doc.id, branch=branch.strip().upper(), year=year, semester=semester,
+            subject_name=subject_name.strip(), subject_code=subject_code.strip() if subject_code else None,
             resource_type=category_value, exam_year=exam_year,
         ))
 

@@ -83,6 +83,41 @@ class DocumentService {
     return [];
   }
 
+  /// Fetches dynamic list of distinct subjects for academic resources
+  Future<List<String>> getSubjects({
+    String? branch,
+    int? semester,
+    String? resourceType,
+  }) async {
+    try {
+      final queryParams = <String, String>{};
+      if (branch != null && branch.isNotEmpty && branch != 'ALL') {
+        queryParams['branch'] = branch;
+      }
+      if (semester != null && semester > 0) {
+        queryParams['semester'] = semester.toString();
+      }
+      if (resourceType != null &&
+          resourceType.isNotEmpty &&
+          resourceType != 'ALL') {
+        queryParams['resource_type'] = resourceType.toLowerCase();
+      }
+
+      final uri = Uri.parse(ApiConfig.subjectsUrl)
+          .replace(queryParameters: queryParams);
+      final headers = await _getHeaders();
+      final response = await http.get(uri, headers: headers);
+
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        return data.map((e) => e.toString()).where((s) => s.trim().isNotEmpty).toList();
+      }
+    } catch (e) {
+      print('Error fetching subjects: $e');
+    }
+    return [];
+  }
+
   /// Requests a short-lived, access-checked PDF link for external PDF viewing.
   Future<String?> getDocumentDownloadUrl(int documentId) async {
     try {

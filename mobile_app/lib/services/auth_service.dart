@@ -14,6 +14,18 @@ class AuthService {
   static const String _tokenKey = 'jwt_token';
   static const String _userKey = 'user_data';
 
+  String _extractErrorMessage(dynamic detail, String fallback) {
+    if (detail == null) return fallback;
+    if (detail is String) return detail;
+    if (detail is List && detail.isNotEmpty) {
+      final msgs = detail
+          .map((item) => item is Map && item['msg'] != null ? item['msg'].toString() : item.toString())
+          .toList();
+      if (msgs.isNotEmpty) return msgs.join('\n');
+    }
+    return fallback;
+  }
+
   /// Performs user login via JSON payload
   Future<Map<String, dynamic>> login(String email, String password) async {
     try {
@@ -34,11 +46,21 @@ class AuthService {
 
         // Fetch full user profile
         final user = await fetchCurrentUser();
+        if (user == null) {
+          await logout();
+          return {
+            'success': false,
+            'message': 'Session expired or access is no longer active.'
+          };
+        }
         return {'success': true, 'token': token, 'user': user};
       } else {
         return {
           'success': false,
-          'message': data['detail'] ?? 'Login failed. Please check your credentials.'
+          'message': _extractErrorMessage(
+            data['detail'],
+            'Login failed. Please check your credentials.',
+          ),
         };
       }
     } catch (e) {
@@ -79,7 +101,7 @@ class AuthService {
       } else {
         return {
           'success': false,
-          'message': data['detail'] ?? 'Registration failed.'
+          'message': _extractErrorMessage(data['detail'], 'Registration failed.'),
         };
       }
     } catch (e) {
@@ -104,14 +126,88 @@ class AuthService {
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         final user = UserModel.fromJson(data);
+        if (user.isExpiredGraduated) {
+          await logout();
+          return null;
+        }
         await saveUser(user);
         return user;
+      } else if (response.statusCode == 401 || response.statusCode == 403) {
+        await logout();
+        return null;
       }
     } catch (e) {
-      // Return cached user if network fails
-      return getCachedUser();
+      // Return cached user only if still valid and not expired
+      final cached = await getCachedUser();
+      if (cached != null && cached.isExpiredGraduated) {
+        await logout();
+        return null;
+      }
+      return cached;
     }
     return null;
+  }
+
+  /// Admin: fetches all enrolled students for semester increment management
+  Future<Map<String, dynamic>> getAdminStudents() async {
+    final token = await getToken();
+    if (token == null) {
+      return {'success': false, 'message': 'Not authenticated'};
+    }
+    try {
+      final response = await http.get(
+        Uri.parse(ApiConfig.adminStudentsUrl),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data is List) {
+        final students = data.map((j) => AdminStudentItem.fromJson(j)).toList();
+        return {'success': true, 'students': students};
+      }
+      return {
+        'success': false,
+        'message': _extractErrorMessage(
+          data is Map ? data['detail'] : null,
+          'Failed to load students.',
+        ),
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Network error: $e'};
+    }
+  }
+
+  /// Admin: increments semester for all active students except [excludedUserIds]
+  Future<Map<String, dynamic>> incrementSemesters(List<int> excludedUserIds) async {
+    final token = await getToken();
+    if (token == null) {
+      return {'success': false, 'message': 'Not authenticated'};
+    }
+    try {
+      final response = await http.post(
+        Uri.parse(ApiConfig.adminIncrementSemesterUrl),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({'excluded_user_ids': excludedUserIds}),
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return {'success': true, 'data': data};
+      }
+      return {
+        'success': false,
+        'message': _extractErrorMessage(
+          data is Map ? data['detail'] : null,
+          'Semester increment failed.',
+        ),
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Network error: $e'};
+    }
   }
 
   /// Token & User Persistence
